@@ -1,4 +1,14 @@
+map $http_x_forwarded_proto $sokanak_https {
+    default off;
+    https on;
+}
+
 limit_req_zone $binary_remote_addr zone=local:10m rate=30r/s;
+limit_req_status 429;
+
+upstream php_fpm {
+    server unix:/run/php/php8.4-fpm.sock;
+}
 
 server {
     listen 8088;
@@ -54,14 +64,17 @@ server {
         return 404;
     }
 
-    location ~* \.(log|sql|conf|ini|bak|swp|old|tmp|md|env)$ {
+    location ~* \.(log|sql|conf|ini|bak|swp|old|tmp|md|env|yaml|yml|sh|service|py|cpp)$ {
         deny all;
         return 404;
     }
 
     location ~* \.(css|js|jpg|jpeg|png|gif|webp|svg|ico|woff|woff2|ttf|eot)$ {
         expires 30d;
-        add_header Cache-Control "public, immutable";
+        add_header Cache-Control "public, max-age=2592000, immutable";
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         access_log off;
         try_files $uri =404;
     }
@@ -70,10 +83,11 @@ server {
         limit_req zone=local burst=20 nodelay;
 
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_pass php_fpm;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS $sokanak_https;
         fastcgi_hide_header X-Powered-By;
-        fastcgi_read_timeout 300;
+        fastcgi_read_timeout 60;
     }
 
     location = /fpm-status {
@@ -83,7 +97,7 @@ server {
         access_log off;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_pass php_fpm;
     }
 
     location = /fpm-ping {
@@ -93,7 +107,7 @@ server {
         access_log off;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_pass php_fpm;
     }
 
     if ($request_method ~ ^(TRACE|TRACK)$) {
