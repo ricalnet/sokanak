@@ -1,0 +1,102 @@
+limit_req_zone $binary_remote_addr zone=local:10m rate=30r/s;
+
+server {
+    listen 8088;
+    listen [::]:8088;
+
+    server_name _;
+    root /var/www/sokanak;
+    index index.php index.html index.htm;
+
+    server_tokens off;
+    charset utf-8;
+    default_type text/html;
+
+    client_max_body_size 10M;
+    client_body_timeout 12s;
+    client_header_timeout 12s;
+    send_timeout 10s;
+
+    access_log /var/log/nginx/sokanak_access.log;
+    error_log  /var/log/nginx/sokanak_error.log warn;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
+
+    allow 127.0.0.1;
+    allow ::1;
+    allow 10.0.0.0/8;
+    allow 172.16.0.0/12;
+    allow 192.168.0.0/16;
+    deny all;
+
+    location / {
+        rewrite ^/(.*)/$ /$1 permanent;
+        try_files $uri $uri/ @extensionless;
+    }
+
+    location @extensionless {
+        if (-f $document_root$uri.php) {
+            rewrite ^(.*)$ $1.php last;
+        }
+        rewrite ^(.*)$ /index.php last;
+    }
+
+    location ~ /\.(?!well-known) {
+        deny all;
+        return 404;
+    }
+
+    location ~* ^/(uploads|cache|temp)/.*\.(php|php5|php7|php8|phtml|phar)$ {
+        deny all;
+        return 404;
+    }
+
+    location ~* \.(log|sql|conf|ini|bak|swp|old|tmp|md|env)$ {
+        deny all;
+        return 404;
+    }
+
+    location ~* \.(css|js|jpg|jpeg|png|gif|webp|svg|ico|woff|woff2|ttf|eot)$ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+        try_files $uri =404;
+    }
+
+    location ~ \.php$ {
+        limit_req zone=local burst=20 nodelay;
+
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_read_timeout 300;
+    }
+
+    location = /fpm-status {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        access_log off;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    }
+
+    location = /fpm-ping {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        access_log off;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    }
+
+    if ($request_method ~ ^(TRACE|TRACK)$) {
+        return 405;
+    }
+}
