@@ -47,9 +47,9 @@ podman-compose version
 Jalankan perintah berikut untuk menginstal semua paket yang diperlukan (PHP 8.4, Nginx, MariaDB, ekstensi PHP):
 
 ```bash
-sudo apt install -y nginx mariadb-server php8.4-fpm php8.4-mysql \
-    php8.4-mbstring php8.4-zip php8.4-gd php8.4-curl \
-    php8.4-imagick php8.4-gmp php8.4-intl php8.4-apcu \
+sudo apt update
+sudo apt install -y nginx mariadb-server php-fpm php-mysql \
+    php-mbstring php-gd php-fileinfo \
     rsync curl
 ```
 
