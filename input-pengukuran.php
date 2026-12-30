@@ -606,18 +606,37 @@ include 'includes/header.php';
                         </div>
 
                         <div>
-                            <label for="lingkarKepala" class="block text-sm font-medium text-ink-700">Lingkar Kepala</label>
-                            <div class="relative mt-1.5">
-                                <input type="number" step="0.01" min="25" max="60" id="lingkarKepala" name="lingkar_kepala"
-                                    inputmode="decimal" placeholder="40.2"
-                                    value="<?php echo htmlspecialchars($form_data['lingkar_kepala'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                    <?php echo $aria_invalid('lingkar_kepala', 'help-lingkar-kepala'); ?>
-                                    class="block w-full rounded-lg border <?php echo $border_class('lingkar_kepala'); ?> bg-white px-3.5 py-2.5 pr-10 text-sm text-ink-900 shadow-soft transition-colors focus:outline-none focus:ring-4">
-                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
-                                    <span class="text-xs font-medium text-ink-400">cm</span>
+                            <label for="lingkarKepala" class="block text-sm font-medium text-ink-700">
+                                Lingkar Kepala
+                            </label>
+
+                            <div class="mt-1.5 flex">
+                                <div class="relative flex-1">
+                                    <input type="number" step="0.01" min="25" max="60"
+                                        id="lingkarKepala" name="lingkar_kepala"
+                                        inputmode="decimal" placeholder="40.2"
+                                        value="<?php echo htmlspecialchars($form_data['lingkar_kepala'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                        <?php echo $aria_invalid('lingkar_kepala', 'help-lingkar-kepala'); ?>
+                                        class="block w-full rounded-l-lg border <?php echo $border_class('lingkar_kepala'); ?> bg-white px-3.5 py-2.5 pr-10 text-sm text-ink-900 shadow-soft transition-colors focus:outline-none focus:ring-4">
+
+                                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                                        <span class="text-xs font-medium text-ink-400">cm</span>
+                                    </div>
                                 </div>
+
+                                <button type="button" id="syncHead"
+                                    class="inline-flex items-center gap-1.5 rounded-r-lg bg-brand-500 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
+                                    <?php echo sok_icon('sync', 'h-3.5 w-3.5'); ?>
+                                    <span>Sinkron</span>
+                                </button>
                             </div>
-                            <p id="help-lingkar-kepala" class="mt-1.5 text-xs text-ink-500">Rentang 25–60 cm.</p>
+
+                            <p id="help-lingkar-kepala" class="mt-1.5 text-xs text-ink-500">
+                                Rentang 25–60 cm.
+                            </p>
+
+                            <div id="syncHeadStatus" class="mt-2 hidden text-xs"
+                                role="status" aria-live="polite"></div>
                         </div>
 
                         <div>
@@ -1133,10 +1152,181 @@ include 'includes/header.php';
         }
     }
 
+    // Sinkronisasi tambahan untuk LK dan LiLA
+    async function syncAdditionalSensor(kind) {
+
+        var config = {
+            head: {
+                endpoint: 'iot/get_latest_head.php',
+                button: 'syncHead',
+                input: 'lingkarKepala',
+                status: 'syncHeadStatus',
+                key: 'head',
+                label: 'lingkar kepala',
+                unit: 'cm'
+            },
+            arm: {
+                endpoint: 'iot/get_latest_arm.php',
+                button: 'syncArm',
+                input: 'lingkarLengan',
+                status: 'syncArmStatus',
+                key: 'arm',
+                label: 'LiLA',
+                unit: 'cm'
+            }
+        };
+
+        var sensor = config[kind];
+
+        if (!sensor) return;
+
+        var btn = document.getElementById(sensor.button);
+        var input = document.getElementById(sensor.input);
+        var status = document.getElementById(sensor.status);
+
+        if (!btn || !input || !status) return;
+
+        var originalHTML = btn.innerHTML;
+
+        btn.disabled = true;
+        btn.innerHTML = '<span>Memuat...</span>';
+
+        setSyncStatus(status, 'loading', 'Mengambil data sensor...');
+
+        try {
+            var response = await fetch(sensor.endpoint, {
+                headers: {
+                    'Accept': 'application/json'
+                },
+                credentials: 'same-origin'
+            });
+
+            if (!response.ok) {
+                if (response.status === 404) {
+                    setSyncStatus(
+                        status,
+                        'error',
+                        'File endpoint belum tersedia.'
+                    );
+                    showToast('Endpoint sensor belum tersedia.', 'warning');
+                } else {
+                    setSyncStatus(
+                        status,
+                        'error',
+                        'Server merespons dengan status ' + response.status
+                    );
+                    showToast('Terjadi kesalahan pada server.', 'error');
+                }
+                return;
+            }
+
+            var data = await response.json();
+
+            if (data.success) {
+
+                var raw = data[sensor.key];
+                var val = Number(raw);
+
+                var min = Number(input.min);
+                var max = Number(input.max);
+
+                if (
+                    raw === null ||
+                    raw === undefined ||
+                    raw === '' ||
+                    !Number.isFinite(val)
+                ) {
+                    setSyncStatus(status, 'error', 'Data sensor tidak valid.');
+                    showToast('Data sensor tidak valid.', 'error');
+                    return;
+                }
+
+                if (val < min || val > max) {
+                    setSyncStatus(
+                        status,
+                        'warning',
+                        'Nilai sensor di luar rentang ' +
+                        min + '–' + max + ' ' + sensor.unit
+                    );
+
+                    showToast('Nilai sensor di luar rentang.', 'warning');
+                    return;
+                }
+
+                input.value = val;
+
+                input.dispatchEvent(
+                    new Event('input', { bubbles: true })
+                );
+
+                input.dispatchEvent(
+                    new Event('change', { bubbles: true })
+                );
+
+                setSyncStatus(
+                    status,
+                    'success',
+                    'Berhasil: ' + val + ' ' + sensor.unit
+                );
+
+                showToast(
+                    'Data ' + sensor.label + ' berhasil disinkronisasi.',
+                    'success'
+                );
+
+            } else {
+                setSyncStatus(
+                    status,
+                    'error',
+                    data.message || 'Data sensor belum tersedia.'
+                );
+
+                showToast(
+                    data.message || 'Gagal mengambil data sensor.',
+                    'warning'
+                );
+            }
+
+        } catch (error) {
+
+            console.error('Sync additional sensor error:', error);
+
+            setSyncStatus(
+                status,
+                'error',
+                'Gagal menghubungi server.'
+            );
+
+            showToast('Gagal menghubungi server.', 'error');
+
+        } finally {
+
+            btn.disabled = false;
+            btn.innerHTML = originalHTML;
+
+        }
+    }
+
     var shBtn = document.getElementById('syncHeight');
     var swBtn = document.getElementById('syncWeight');
     if (shBtn) shBtn.addEventListener('click', function () { syncFromSensor('height'); });
     if (swBtn) swBtn.addEventListener('click', function () { syncFromSensor('weight'); });
+
+    // Event listener tambahan untuk LK dan LiLA
+    var shHead = document.getElementById('syncHead');
+    var shArm = document.getElementById('syncArm');
+
+    if (shHead) {
+        shHead.addEventListener('click', function () {
+            syncAdditionalSensor('head');
+        });
+    }
+
+    if (shArm) {
+        shArm.addEventListener('click', function () {
+            syncAdditionalSensor('arm');
+        });
+    }
 
     // Submit guard: anak wajib dipilih; konfirmasi jika semua field kosong.
     var form = document.getElementById('pengukuranForm');
